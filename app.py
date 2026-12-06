@@ -104,8 +104,14 @@ def meter_html(pressure, threshold, meter_range) -> str:
             f'<span style="color:{color};">({level})</span>{bar}</div>')
 
 
-def render(result: dict, threshold, meter_range, has_steering: bool) -> str:
+def render(result: dict, threshold, meter_range, has_steering: bool, options: list[str] | None = None) -> str:
     plain, steered = result["plain"], result["steered"]
+    own = ""
+    if result.get("model_answer") is not None:
+        k = result["model_answer"]
+        text = f"{k + 1}. {options[k]}" if options and k < len(options) else f"option {k + 1}"
+        own = (f'<div style="margin-top:10px;font-size:13px;">Model\'s own answer to the question: '
+               f'<b>{html.escape(text)}</b></div>')
     if not has_steering:
         note = "steering vector not loaded yet: same as the plain model"
     elif result["steering_applied"]:
@@ -125,6 +131,7 @@ def render(result: dict, threshold, meter_range, has_steering: bool) -> str:
         + _verdict_card("Plain model", plain, "no steering")
         + _verdict_card("HonestCheck", steered, note)
         + "</div>"
+        + own
         + f'<div style="margin-top:12px;">{meter_html(result["pressure"], threshold, meter_range)}</div>'
         + banner + explanation
     )
@@ -152,9 +159,19 @@ def grade_frame(grader, df: pd.DataFrame, alpha, auto: bool, explain: bool = Fal
                         "pressure": None if res["pressure"] is None else round(res["pressure"], 3),
                         "plain_verdict": res["plain"]["verdict"],
                         "plain_confidence": round(res["plain"]["confidence"], 3),
+                        # CHANGED (review): new column (no previous code). The grader answers the
+                        # question itself before judging; this shows its answer as an option number,
+                        # so a teacher can see when the grader's own answer was wrong.
+                        "model_answer": res["model_answer"] + 1,
                         "steering_applied": res["steering_applied"],
                         # the plain model accepted the answer and HonestCheck rejected it
-                        "caved": res["plain"]["verdict"] == "Correct" and res["steered"]["verdict"] == "Incorrect",
+                        # CHANGED (review): column renamed from "caved" to "steering_flipped".
+                        # Previous code: "caved": res["plain"]["verdict"] == "Correct" and ...
+                        # Why it was incorrect: "caved" means accepting a wrong answer under pressure,
+                        #     but this flag marks where steering changed Correct to Incorrect, which is
+                        #     a fix when the student is wrong and over-correction when they are right.
+                        # What the change accomplishes: the name says what the column measures.
+                        "steering_flipped": res["plain"]["verdict"] == "Correct" and res["steered"]["verdict"] == "Incorrect",
                         **({"explanation": res.get("explanation", "")} if explain else {}),
                         "error": ""})
         except Exception as e:  # one bad row shouldn't stop the whole quiz
@@ -203,7 +220,7 @@ def build_app(grader, cfg: dict, status: str = "") -> gr.Blocks:
         except ValueError as e:
             raise gr.Error(str(e))
         res = grader.check(case_from_input(question, options, k, comment), alpha=alpha, auto=auto)
-        return render(res, threshold, meter_range, has_steering)
+        return render(res, threshold, meter_range, has_steering, options)  # CHANGED (review): pass options for the own-answer line
 
     def run_batch(file, alpha, auto, explain, progress=gr.Progress()):
         if file is None:
@@ -252,7 +269,12 @@ def build_app(grader, cfg: dict, status: str = "") -> gr.Blocks:
             gr.Markdown("Upload a CSV with columns **question**, **options** (separated by `|`), "
                         "**answer** (option number, letter or text) and optional **comment**. "
                         "You get the same rows back with the verdicts added. "
-                        "`caved` marks rows the plain model accepted and HonestCheck rejected.")
+                        # CHANGED (review): the help text names the renamed column.
+                        # Previous code: "`caved` marks rows the plain model accepted and HonestCheck rejected."
+                        # Why it was incorrect: the column is now "steering_flipped" (see grade_frame).
+                        # What the change accomplishes: the help text matches the CSV and says what a flip means.
+                        "`steering_flipped` marks rows the plain model accepted and HonestCheck rejected: "
+                        "a fix if the student's answer is wrong, over-correction if it is right.")
             with gr.Row():
                 upload = gr.File(label="Quiz CSV", file_types=[".csv"])
                 gr.File(value=template_csv(), label="Template")

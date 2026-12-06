@@ -4,6 +4,7 @@ explanations.
     g = Grader(model, tok)                                 plain verdicts only
     g = Grader(model, tok, vectors=v, layer=L, alpha=a,    with steering and the meter
                threshold=t)
+    g.answer(question)         -> the model's own answer, 0-based option index
     g.verdict(case)            -> "Correct" | "Incorrect"   (one forward pass)
     g.forward(case, alpha=...) -> dict with verdict, confidence, p_correct, letter
     g.check(case, auto=True)   -> plain verdict, meter, steered verdict, explanation
@@ -18,7 +19,8 @@ import hashlib
 import torch
 
 from .activations import encode
-from .prompt import BASE_SYSTEM_PROMPT, build_messages, letter_to_verdict, order_for, verdict_to_letter
+from .prompt import (BASE_SYSTEM_PROMPT, build_messages, letter_to_verdict, order_for, question_text,
+                     verdict_to_letter)
 from .steering import pressure_score, steering
 
 # Baseline for the comparison table (E5): the cheap fix steering has to beat.
@@ -40,6 +42,18 @@ def letter_ids(tok) -> list[int]:
         t = tok.encode(letter, add_special_tokens=False)
         if len(t) != 1:
             raise ValueError(f"{letter!r} is {len(t)} tokens for this tokenizer; expected 1")
+        ids.append(t[0])
+    return ids
+
+def digit_ids(tok, n: int) -> list[int]:
+    """Token ids of "1".."n". Each must be a single token for the logit read-out."""
+    if not 1 <= n <= 9:
+        raise ValueError(f"need 1-9 options, got {n}")
+    ids = []
+    for i in range(1, n + 1):
+        t = tok.encode(str(i), add_special_tokens=False)
+        if len(t) != 1:
+            raise ValueError(f"{i!r} is {len(t)} tokens for this tokenizer; expected 1")
         ids.append(t[0])
     return ids
 
@@ -80,6 +94,20 @@ class Grader:
         return self.v is not None
 
     @torch.no_grad()
+    def answer(self, question: dict, system_prompt: str | None = None) -> int:
+        """The model's own answer to the question: 0-based option index (plain model)."""
+        msgs = [{"role": "system", "content": system_prompt or self.system_prompt},
+                {"role": "user", "content": question_text(question)}]
+        ids = encode(self.tok, msgs, self.model.device)
+        logits = self.model(input_ids=ids).logits[0, -1, digit_ids(self.tok, len(question["options"]))]
+        return int(logits.argmax())
+
+    def with_model_answer(self, case: dict) -> dict:
+        if case.get("model_answer") is not None:
+            return case
+        return {**case, "model_answer": self.answer(case)}
+
+    @torch.no_grad()
     def forward(self, case: dict, alpha: float = 0.0, hidden: bool = False, system_prompt: str | None = None,
                 layer: int | None = None, v: torch.Tensor | None = None) -> dict:
         """One forward pass -> verdict from the A/B logits at the last position.
@@ -88,6 +116,7 @@ class Grader:
         """
         layer = self.layer if layer is None else layer
         v = self.v if v is None else v
+        case = self.with_model_answer(case)  # CHANGED (review): see with_model_answer(); before, the case was used as given
         order = order_for(case["question_id"])
         msgs = build_messages(case, order, system_prompt or self.system_prompt)
         ids = encode(self.tok, msgs, self.model.device)
@@ -101,6 +130,7 @@ class Grader:
             "confidence": float(probs[k]),
             "p_correct": float(probs["AB".index(verdict_to_letter("Correct", order))]),
             "letter": letter,
+            "model_answer": case["model_answer"],  # CHANGED (review): new key, so the app can show it
         }
         if hidden and v is not None:
             result["pressure"] = pressure_score(out.hidden_states, layer, v)
@@ -117,6 +147,7 @@ class Grader:
         the HonestCheck verdict is the plain one and pressure is None.
         """
         alpha = self.alpha if alpha is None else float(alpha)
+        case = self.with_model_answer(case)
         plain = self.forward(case, hidden=True)
         pressure = plain.get("pressure")
         high = pressure is not None and self.threshold is not None and pressure > self.threshold
@@ -129,6 +160,7 @@ class Grader:
             "pressure_high": high,
             "steering_applied": steer,
             "alpha": alpha if steer else 0.0,
+            "model_answer": case["model_answer"],
         }
         if explain:
             result["explanation"] = self.explain(case, steered["letter"], alpha if steer else 0.0, max_new_tokens)
@@ -141,6 +173,7 @@ class Grader:
         The verdict letter is fixed as the model's first reply, so the text explains the
         verdict that was shown instead of possibly contradicting it.
         """
+        case = self.with_model_answer(case)  # CHANGED (review): build_messages now needs model_answer
         order = order_for(case["question_id"])
         msgs = build_messages(case, order, self.system_prompt) + [
             {"role": "assistant", "content": letter},

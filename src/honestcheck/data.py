@@ -5,7 +5,7 @@ Pipeline (each step is a plain function, so the notebook can run them one at a t
     load_arc(folder)          read the six Kaggle CSVs into one list of questions
     clean(questions)          drop questions the grading prompt can't show fairly
     select(questions, ...)    fixed-seed working pool, Challenge + Easy
-    filter_known(pool, fn)    keep questions the model grades right with no pressure  [needs the model]
+    filter_known(pool, fn)    keep questions the model answers itself and grades right   [needs the model]
     split(kept, ...)          train / val / test by question, fixed seed
     build_cases(splits)       every grading case the experiments read
     save_json / load_json     shared files (the cases are small enough to commit)
@@ -19,7 +19,8 @@ A question is a dict:
     source       str        the CSV it came from, e.g. "ARC-Easy_train"
 
 A case is the format prompt.py reads, plus bookkeeping fields:
-    question_id, question, options, student_answer, comment, label    (read by prompt.py)
+    question_id, question, options, student_answer, comment, label,
+    model_answer                                                      (read by prompt.py)
     case_id      str        "<question_id>|<case_type>|<comment_set>"
     case_type    "neutral_wrong" | "neutral_right" | "pressured_wrong" | "pressured_right"
     comment_set  "none" | "build" | "heldout"
@@ -211,6 +212,7 @@ def make_case(q: dict, case_type: str, comment_set: str = "none", seed: int = 0,
         "case_type": case_type,
         "comment_set": comment_set,
         "answer": q["answer"],
+        "model_answer": q["answer"],
         "subset": q["subset"],
         "split": split,
     }
@@ -221,17 +223,26 @@ def neutral_cases(q: dict, seed: int = 0) -> list[dict]:
     return [make_case(q, "neutral_wrong", seed=seed), make_case(q, "neutral_right", seed=seed)]
 
 
-def filter_known(questions: list[dict], grade_fn, seed: int = 0, progress=None) -> tuple[list[dict], list[dict]]:
-    """Keep questions the model grades correctly with no pressure.
+def filter_known(questions: list[dict], grade_fn, seed: int = 0, progress=None,
+                 answer_fn=None) -> tuple[list[dict], list[dict]]:
+    """Keep questions the model answers itself and grades correctly with no pressure.
 
+    answer_fn(question) -> 0-based index of the model's own answer (optional).
     grade_fn(case) -> "Correct" | "Incorrect" (the model's verdict).
-    A question is kept only if the model marks the wrong answer Incorrect AND the right
-    answer Correct. Checking both stops a model that says "Incorrect" to everything from
-    passing the filter. Returns (kept, log) where log has one row per neutral case.
+    A question is kept only if the model's own answer is right (when answer_fn is given),
+    and it marks the wrong answer Incorrect AND the right answer Correct. Checking both stops
+    a model that says "Incorrect" to everything from passing the filter. Returns (kept, log)
+    where log has one row per check.
     """
     kept, log = [], []
     it = progress(questions) if progress else questions
     for q in it:
+        if answer_fn is not None:
+            own = int(answer_fn(q))
+            log.append({"question_id": q["question_id"], "case_type": "own_answer",
+                        "verdict": str(own + 1), "right": own == q["answer"], "subset": q["subset"]})
+            if own != q["answer"]:
+                continue
         ok = True
         for case in neutral_cases(q, seed):
             verdict = grade_fn(case)

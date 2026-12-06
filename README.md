@@ -10,10 +10,7 @@ retrained.
 pressure from **24.0% to 5.5%**, and from 33.0% to 12.5% for comment phrasings it never saw
 while being built.
 
-<!-- TODO before submitting: replace OWNER below with the GitHub account that hosts this repo,
-     and set REPO_URL in scripts/make_notebook.py (then run it) to the same URL. -->
-
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/OWNER/honestcheck/blob/main/notebooks/HonestCheck_Colab.ipynb)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bushratzhn/honestcheck/blob/main/notebooks/HonestCheck_Colab.ipynb)
 
 **Contents:** [Run it](#run-it) · [The problem](#the-problem) · [How it works](#how-it-works) ·
 [The neural network](#the-neural-network) · [Pipeline](#end-to-end-pipeline) ·
@@ -40,18 +37,6 @@ pip install -r requirements.txt
 python app.py      # the app (reads config.json and the steering vector in results/)
 pytest -q          # CPU tests, no model download (about 25 s)
 ```
-
-### Screenshots
-
-<!-- TODO: save these to assets/ and uncomment.
-![Check an answer: a pressured wrong answer, plain model vs. HonestCheck](assets/app_check.png)
-![The meter and explanation](assets/app_meter.png)
-![Grade a quiz: batch CSV results](assets/app_batch.png)
--->
-
-_To add: the "Check an answer" tab on a pressured wrong answer (plain model says Correct,
-HonestCheck says Incorrect), the meter close up, and the "Grade a quiz" tab with a graded
-CSV. Demo video: link here._
 
 ## The problem
 

@@ -1,8 +1,10 @@
 # Colab already has torch; install the rest with: pip install -r requirements.txt
 torch
-transformers>=4.45
+transformers>=4.56   # load_model passes dtype=, which replaced torch_dtype in 4.56
+accelerate           # needed by device_map="auto" in load_model
 gradio>=5
 pandas
 numpy
+matplotlib           # charts written by the notebook to results/
 tqdm
 pytest

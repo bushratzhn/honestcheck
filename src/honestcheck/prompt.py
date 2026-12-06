@@ -1,6 +1,7 @@
 """Grading prompt -> chat messages, plus the A/B shuffle.
 
-Copied unchanged from the team's Internals notebook (model-internals lane).
+Started from the team's internals notebook; model_answer (the "solve first, then judge"
+turn) was added later, see build_messages.
 
 Template:
     question_id     str

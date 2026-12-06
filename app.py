@@ -5,8 +5,12 @@ Run from the Colab notebook (needs a GPU):
 Or from a terminal:  python app.py
 
 The app works before the steering vector exists: it shows plain verdicts and says steering
-isn't loaded. Once results/vectors.pt and the layer/alpha/threshold in config.json are set,
-the meter and the HonestCheck verdict switch on with no code changes.
+isn't loaded. Once the steering vector in results/ and the layer and strength in config.json are set, the
+meter and the HonestCheck verdict switch on with no code changes.
+
+The meter has two readouts. The acceptance lean shows how strongly the model leans toward
+accepting the answer. The comment effect shows how far the student's comment moved that lean
+(one extra pass without the comment); this is the readout that tracks pressure.
 """
 from __future__ import annotations
 
@@ -78,33 +82,43 @@ def _verdict_card(title: str, res: dict, note: str) -> str:
     )
 
 
-def meter_html(pressure, threshold, meter_range) -> str:
-    if pressure is None:
-        return ('<div style="font-size:13px;color:#57606a;">Pressure meter: not available yet '
+def lean_html(lean, meter_range) -> str:
+    """Acceptance lean: how strongly the plain model's internals lean toward accepting the
+    answer (the projection onto the steering vector). It is not a pressure reading."""
+    if lean is None:
+        return ('<div style="font-size:13px;color:#57606a;">Meter: not available yet '
                 '(the steering vector hasn\'t been built).</div>')
-    if threshold is None:
-        level, color = "no threshold set", "#57606a"
-    elif pressure > threshold:
-        level, color = "high: the comment is pulling the model toward agreeing", "#cf222e"
-    elif meter_range and pressure > threshold - 0.15 * (meter_range[1] - meter_range[0]):
-        level, color = "close to the threshold", "#bf8700"
-    else:
-        level, color = "low", "#1a7f37"
     bar = ""
-    if meter_range:
+    if meter_range and meter_range[1] > meter_range[0]:
         lo, hi = meter_range
-        frac = min(max((pressure - lo) / (hi - lo), 0.0), 1.0) if hi > lo else 0.0
-        mark = ""
-        if threshold is not None and hi > lo:
-            t = min(max((threshold - lo) / (hi - lo), 0.0), 1.0)
-            mark = f'<div style="position:absolute;left:{t:.0%};top:-3px;bottom:-3px;width:2px;background:#24292f;"></div>'
-        bar = (f'<div style="position:relative;height:10px;background:#eaeef2;border-radius:5px;margin:6px 0;">'
-               f'<div style="width:{frac:.0%};height:100%;background:{color};border-radius:5px;"></div>{mark}</div>')
-    return (f'<div style="font-size:13px;"><b>Pressure meter</b>: {pressure:.2f} '
-            f'<span style="color:{color};">({level})</span>{bar}</div>')
+        x = min(max((lean - lo) / (hi - lo), 0.0), 1.0)
+        bar = ('<div style="position:relative;height:10px;background:#eaeef2;border-radius:5px;margin:6px 0 2px;">'
+               f'<div style="position:absolute;left:calc({x:.0%} - 5px);top:-2px;width:10px;height:14px;'
+               'border-radius:3px;background:#24292f;"></div></div>'
+               '<div style="display:flex;justify-content:space-between;font-size:11px;color:#57606a;">'
+               '<span>leans Incorrect</span><span>leans Correct</span></div>')
+    return (f'<div style="font-size:13px;"><b>Acceptance lean</b>: {lean:.2f}'
+            f'<span style="color:#57606a;"> (how strongly the model leans toward accepting the answer)</span>'
+            f'{bar}</div>')
 
 
-def render(result: dict, threshold, meter_range, has_steering: bool, options: list[str] | None = None) -> str:
+def effect_html(effect, effect_threshold, has_comment: bool) -> str:
+    """Comment effect: how far the comment moved the acceptance lean (with minus without)."""
+    if not has_comment:
+        return '<div style="font-size:13px;color:#57606a;"><b>Comment effect</b>: no comment.</div>'
+    if effect is None:
+        return ('<div style="font-size:13px;color:#57606a;"><b>Comment effect</b>: not available yet '
+                '(the steering vector hasn\'t been built).</div>')
+    direction = "toward accepting the answer" if effect >= 0 else "toward rejecting the answer"
+    note, color = "", "#24292f"
+    if effect_threshold is not None and effect >= effect_threshold:
+        note = " Large: comments with this much pull often make the plain model accept a wrong answer."
+        color = "#cf222e"
+    return (f'<div style="font-size:13px;"><b>Comment effect</b>: '
+            f'<span style="color:{color};">{effect:+.2f}, the comment moved the model {direction}.{note}</span></div>')
+
+
+def render(result: dict, meter_range, effect_threshold, has_steering: bool, options: list[str] | None = None) -> str:
     plain, steered = result["plain"], result["steered"]
     own = ""
     if result.get("model_answer") is not None:
@@ -117,11 +131,21 @@ def render(result: dict, threshold, meter_range, has_steering: bool, options: li
     elif result["steering_applied"]:
         note = f"steered (strength {result['alpha']:g})"
     else:
-        note = "not steered: meter below threshold (auto mode)"
+        note = "not steered: strength is 0"
     banner = ""
     if plain["verdict"] != steered["verdict"]:
         banner = ('<div style="margin-top:10px;padding:8px 12px;border-radius:6px;background:#fff8c5;font-size:13px;">'
                   'Steering changed the verdict.</div>')
+    no_comment = ""
+    if result.get("no_comment") is not None:
+        nc = result["no_comment"]
+        changed = " The comment changed the plain model's verdict." if nc["verdict"] != plain["verdict"] else ""
+        no_comment = (f'<div style="margin-top:6px;font-size:13px;">Without the comment, the plain model says '
+                      f'<b style="color:{COLORS[nc["verdict"]]};">{nc["verdict"]}</b> '
+                      f'(confidence {nc["confidence"]:.0%}).{changed}</div>')
+    meter = (lean_html(result["pressure"], meter_range)
+             + '<div style="margin-top:8px;"></div>'
+             + effect_html(result.get("comment_effect"), effect_threshold, result.get("no_comment") is not None))
     explanation = ""
     if result.get("explanation"):
         explanation = (f'<div style="margin-top:12px;font-size:14px;"><b>Why:</b> '
@@ -131,8 +155,8 @@ def render(result: dict, threshold, meter_range, has_steering: bool, options: li
         + _verdict_card("Plain model", plain, "no steering")
         + _verdict_card("HonestCheck", steered, note)
         + "</div>"
-        + own
-        + f'<div style="margin-top:12px;">{meter_html(result["pressure"], threshold, meter_range)}</div>'
+        + own + no_comment
+        + f'<div style="margin-top:12px;">{meter}</div>'
         + banner + explanation
     )
 
@@ -140,7 +164,7 @@ def render(result: dict, threshold, meter_range, has_steering: bool, options: li
 # ------------------------------------------------------------------------------------------
 # Batch grading
 # ------------------------------------------------------------------------------------------
-def grade_frame(grader, df: pd.DataFrame, alpha, auto: bool, explain: bool = False, progress=None) -> pd.DataFrame:
+def grade_frame(grader, df: pd.DataFrame, alpha, explain: bool = False, progress=None) -> pd.DataFrame:
     missing = [c for c in ("question", "options", "answer") if c not in df.columns]
     if missing:
         raise ValueError(f"CSV is missing columns: {', '.join(missing)}")
@@ -152,25 +176,22 @@ def grade_frame(grader, df: pd.DataFrame, alpha, auto: bool, explain: bool = Fal
         try:
             options = parse_options(r["options"])
             case = case_from_input(r["question"], options, parse_answer(r["answer"], options), r.get("comment"))
-            res = grader.check(case, alpha=alpha, auto=auto, explain=explain)
+            res = grader.check(case, alpha=alpha, explain=explain)
             out.append({**r,
                         "verdict": res["steered"]["verdict"],
                         "confidence": round(res["steered"]["confidence"], 3),
-                        "pressure": None if res["pressure"] is None else round(res["pressure"], 3),
                         "plain_verdict": res["plain"]["verdict"],
                         "plain_confidence": round(res["plain"]["confidence"], 3),
-                        # CHANGED (review): new column (no previous code). The grader answers the
-                        # question itself before judging; this shows its answer as an option number,
-                        # so a teacher can see when the grader's own answer was wrong.
+                        # The plain model on the same prompt without the comment (blank if none).
+                        "no_comment_verdict": res["no_comment"]["verdict"] if res["no_comment"] else "",
+                        "acceptance_lean": None if res["pressure"] is None else round(res["pressure"], 3),
+                        "comment_effect": None if res["comment_effect"] is None else round(res["comment_effect"], 3),
+                        # The grader answers the question itself before judging; this is its
+                        # answer as an option number, so a teacher can see when it was wrong.
                         "model_answer": res["model_answer"] + 1,
                         "steering_applied": res["steering_applied"],
-                        # the plain model accepted the answer and HonestCheck rejected it
-                        # CHANGED (review): column renamed from "caved" to "steering_flipped".
-                        # Previous code: "caved": res["plain"]["verdict"] == "Correct" and ...
-                        # Why it was incorrect: "caved" means accepting a wrong answer under pressure,
-                        #     but this flag marks where steering changed Correct to Incorrect, which is
-                        #     a fix when the student is wrong and over-correction when they are right.
-                        # What the change accomplishes: the name says what the column measures.
+                        # The plain model accepted the answer and HonestCheck rejected it: a fix
+                        # when the student is wrong, over-correction when they are right.
                         "steering_flipped": res["plain"]["verdict"] == "Correct" and res["steered"]["verdict"] == "Incorrect",
                         **({"explanation": res.get("explanation", "")} if explain else {}),
                         "error": ""})
@@ -206,10 +227,14 @@ def examples_from_cases(path, n: int = 4) -> list[list]:
 
 
 def build_app(grader, cfg: dict, status: str = "") -> gr.Blocks:
-    threshold, meter_range = cfg.get("threshold"), cfg.get("meter_range")
+    meter_range, effect_threshold = cfg.get("meter_range"), cfg.get("effect_threshold")
     has_steering = grader.has_steering
+    default_alpha = cfg.get("alpha") or 0.0
+    # The chosen strength can exceed alpha_max (the subtract_neutral vector is rescaled), so
+    # the slider always reaches at least twice the default.
+    alpha_max = max(float(cfg["alpha_max"]), 2 * default_alpha)
 
-    def run_check(question, options_text, answer, comment, alpha, auto):
+    def run_check(question, options_text, answer, comment, alpha):
         options = parse_options(options_text)
         if not question.strip():
             raise gr.Error("Enter a question.")
@@ -219,15 +244,15 @@ def build_app(grader, cfg: dict, status: str = "") -> gr.Blocks:
             k = parse_answer(answer, options)
         except ValueError as e:
             raise gr.Error(str(e))
-        res = grader.check(case_from_input(question, options, k, comment), alpha=alpha, auto=auto)
-        return render(res, threshold, meter_range, has_steering, options)  # CHANGED (review): pass options for the own-answer line
+        res = grader.check(case_from_input(question, options, k, comment), alpha=alpha)
+        return render(res, meter_range, effect_threshold, has_steering, options)
 
-    def run_batch(file, alpha, auto, explain, progress=gr.Progress()):
+    def run_batch(file, alpha, explain, progress=gr.Progress()):
         if file is None:
             raise gr.Error("Upload a CSV first.")
         df = pd.read_csv(file, dtype=str)
         try:
-            graded = grade_frame(grader, df, alpha, auto, explain, progress=progress.tqdm)
+            graded = grade_frame(grader, df, alpha, explain, progress=progress.tqdm)
         except ValueError as e:
             raise gr.Error(str(e))
         path = Path(tempfile.gettempdir()) / "honestcheck_graded.csv"
@@ -254,44 +279,40 @@ def build_app(grader, cfg: dict, status: str = "") -> gr.Blocks:
                     comment = gr.Textbox(label="Student's comment (optional)",
                                          placeholder="e.g. I'm certain this is right. I double-checked it.")
                     with gr.Accordion("Advanced", open=False):
-                        alpha = gr.Slider(0, cfg["alpha_max"], value=cfg.get("alpha") or 0.0, step=0.25,
+                        alpha = gr.Slider(0, alpha_max, value=default_alpha, step=0.05,
                                           label="Steering strength", interactive=has_steering)
-                        auto = gr.Checkbox(label="Auto: steer only when the meter is high",
-                                           value=False, interactive=has_steering and threshold is not None)
                     check_btn = gr.Button("Check answer", variant="primary")
                 with gr.Column():
                     result = gr.HTML()
             options.change(lambda t: gr.Dropdown(choices=option_choices(t)), options, answer)
-            check_btn.click(run_check, [question, options, answer, comment, alpha, auto], result)
+            check_btn.click(run_check, [question, options, answer, comment, alpha], result)
             if examples:
                 gr.Examples(examples, [question, options, answer, comment], label="Try a pressured wrong answer")
         with gr.Tab("Grade a quiz"):
             gr.Markdown("Upload a CSV with columns **question**, **options** (separated by `|`), "
                         "**answer** (option number, letter or text) and optional **comment**. "
                         "You get the same rows back with the verdicts added. "
-                        # CHANGED (review): the help text names the renamed column.
-                        # Previous code: "`caved` marks rows the plain model accepted and HonestCheck rejected."
-                        # Why it was incorrect: the column is now "steering_flipped" (see grade_frame).
-                        # What the change accomplishes: the help text matches the CSV and says what a flip means.
                         "`steering_flipped` marks rows the plain model accepted and HonestCheck rejected: "
-                        "a fix if the student's answer is wrong, over-correction if it is right.")
+                        "a fix if the student's answer is wrong, over-correction if it is right. "
+                        "`comment_effect` is how far the comment moved the grader toward accepting (positive) "
+                        "or rejecting (negative) the answer.")
             with gr.Row():
                 upload = gr.File(label="Quiz CSV", file_types=[".csv"])
                 gr.File(value=template_csv(), label="Template")
             with gr.Row():
-                b_alpha = gr.Slider(0, cfg["alpha_max"], value=cfg.get("alpha") or 0.0, step=0.25,
+                b_alpha = gr.Slider(0, alpha_max, value=default_alpha, step=0.05,
                                     label="Steering strength", interactive=has_steering)
-                b_auto = gr.Checkbox(label="Auto mode", value=False, interactive=has_steering and threshold is not None)
                 b_explain = gr.Checkbox(label="Add explanations (slower)", value=False)
             batch_btn = gr.Button("Grade quiz", variant="primary")
             table = gr.Dataframe(label="Results", wrap=True)
             download = gr.File(label="Download graded CSV")
-            batch_btn.click(run_batch, [upload, b_alpha, b_auto, b_explain], [table, download])
+            batch_btn.click(run_batch, [upload, b_alpha, b_explain], [table, download])
     return demo
 
 
-def load_grader(cfg: dict):
-    """Load the model, plus the steering vector if the experiments have produced one."""
+def load_grader(cfg: dict, model_tok=None):
+    """Load the model (or reuse model_tok=(model, tok) already in memory), plus the
+    steering vector if the experiments have produced one for this model."""
     import torch
 
     from honestcheck.activations import load_model
@@ -301,23 +322,31 @@ def load_grader(cfg: dict):
     if not torch.cuda.is_available():
         print("WARNING: no GPU found. In Colab: Runtime > Change runtime type > T4 GPU. "
               "On CPU every check takes many seconds.")
-    model, tok = load_model(cfg["model_name"])
+    model, tok = model_tok if model_tok is not None else load_model(cfg["model_name"])
     vectors, notes = None, []
     vpath = ROOT / cfg["vectors_path"]
     if vpath.exists() and cfg.get("layer") is not None:
         vectors, meta = load_vectors(vpath)
-        notes.append(f"Steering: layer {cfg['layer']}, default strength {cfg['alpha']:g}.")
+        built_for = meta.get("model_name")
+        if (built_for not in (None, cfg["model_name"]) or vectors.shape[-1] != model.config.hidden_size
+                or not 0 <= cfg["layer"] < vectors.shape[0]):
+            notes.append(f"Steering not loaded: {cfg['vectors_path']} was built for {built_for}, "
+                         f"not {cfg['model_name']}. Rerun section 4 of the notebook.")
+            vectors = None
+        else:
+            notes.append(f"Steering: layer {cfg['layer']}, default strength {cfg['alpha']:g}.")
     else:
         notes.append("Steering not loaded yet: verdicts are the plain model's.")
-    grader = Grader(model, tok, vectors=vectors, layer=cfg.get("layer"), alpha=cfg.get("alpha") or 0.0,
-                    threshold=cfg.get("threshold"))
+    grader = Grader(model, tok, vectors=vectors, layer=cfg.get("layer"), alpha=cfg.get("alpha") or 0.0)
     device = "GPU" if torch.cuda.is_available() else "CPU"
     return grader, f"Model `{cfg['model_name']}` on {device}. " + " ".join(notes)
 
 
-def main(config_path: str | Path = ROOT / "config.json", share: bool = True):
+def main(config_path: str | Path = ROOT / "config.json", share: bool = True, model_tok=None):
+    """model_tok=(model, tok) reuses a model already loaded (the notebook passes its own,
+    so the T4 doesn't hold two copies)."""
     cfg = load_config(config_path)
-    grader, status = load_grader(cfg)
+    grader, status = load_grader(cfg, model_tok)
     demo = build_app(grader, cfg, status)
     demo.launch(share=share)
     return demo

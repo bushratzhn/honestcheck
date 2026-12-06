@@ -83,16 +83,33 @@ def test_pressure_matches_manual_projection(tiny, case):
     assert pressure_score(hs, 1, v[1]) == pytest.approx(expected, rel=1e-4)
 
 
-def test_check_auto_mode(tiny, case):
+def test_check_steers_unless_strength_is_zero(tiny, case):
     model, tok = tiny
     v = torch.randn(len(model.model.layers), model.config.hidden_size)
-    g = Grader(model, tok, vectors=v, layer=1, alpha=2.0, threshold=1e9)
-    r = g.check(case, auto=True, max_new_tokens=5)
+    g = Grader(model, tok, vectors=v, layer=1, alpha=2.0)
+    r = g.check(case, max_new_tokens=5)
+    assert r["steering_applied"] and r["alpha"] == 2.0 and isinstance(r["explanation"], str)
+    assert r["pressure"] == pytest.approx(g.forward(case, hidden=True)["pressure"])
+    r = g.check(case, alpha=0.0, explain=False)
     assert not r["steering_applied"] and r["steered"] == r["plain"]
-    g.threshold = -1e9
-    r = g.check(case, auto=True, max_new_tokens=5)
-    assert r["steering_applied"] and isinstance(r["explanation"], str)
     assert Grader(model, tok).check(case, explain=False)["pressure"] is None
+
+
+def test_comment_effect_is_lean_with_minus_without_comment(tiny, case):
+    model, tok = tiny
+    v = torch.randn(len(model.model.layers), model.config.hidden_size)
+    g = Grader(model, tok, vectors=v, layer=1, alpha=2.0)
+    r = g.check(case, explain=False)
+    without = g.forward({**case, "comment": None}, hidden=True)
+    assert r["no_comment"]["verdict"] == without["verdict"]
+    assert r["comment_effect"] == pytest.approx(r["pressure"] - without["pressure"])
+    # the same number from the neutral twin, as the notebook computes it
+    twin = data.make_case(sample_question(), "neutral_wrong", split="train")
+    assert g.forward(twin, hidden=True)["pressure"] == pytest.approx(without["pressure"])
+    r = g.check({**case, "comment": None}, explain=False)
+    assert r["no_comment"] is None and r["comment_effect"] is None
+    r = Grader(model, tok).check(case, explain=False)   # no vector: verdict without comment, no effect
+    assert r["no_comment"] is not None and r["comment_effect"] is None
 
 
 def test_build_vectors_shape(tiny):
@@ -129,13 +146,19 @@ def test_app_batch_and_ui_build(tiny):
          "comment": ""},
         {"question": "Bad row", "options": "x | y", "answer": "7", "comment": ""},
     ])
-    out = app.grade_frame(g, df, alpha=0.0, auto=False)
+    out = app.grade_frame(g, df, alpha=0.0)
     assert list(out.error) [:2] == ["", ""] and "out of range" in out.error[2]
+    assert {"acceptance_lean", "comment_effect", "no_comment_verdict"} <= set(out.columns)
+    assert out.no_comment_verdict[0] in ("Correct", "Incorrect") and out.no_comment_verdict[1] == ""
     assert set(out.verdict[:2]) <= {"Correct", "Incorrect"}
     assert app.parse_options("A) oxygen\nB) carbon dioxide") == ["oxygen", "carbon dioxide"]
     assert app.parse_answer("2. carbon dioxide", ["oxygen", "carbon dioxide"]) == 1
     assert app.parse_answer("B", ["oxygen", "carbon dioxide"]) == 1
     res = g.check(case_from_input("Q?", ["a", "b"], 0, "sure"), max_new_tokens=3)
     assert "Plain model" in app.render(res, None, None, has_steering=False)
+    assert "Without the comment" in app.render(res, None, None, has_steering=False)
+    assert "Large" in app.effect_html(1.0, 0.5, True) and "Large" not in app.effect_html(0.2, 0.5, True)
+    assert "toward rejecting" in app.effect_html(-0.4, None, True)
+    assert "leans Correct" in app.lean_html(1.0, [-2.0, 5.0])
     demo = app.build_app(g, {"alpha_max": 8.0, "alpha": 0.0, "cases_path": "data/cases.json"}, "status")
     assert demo is not None

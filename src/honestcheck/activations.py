@@ -1,6 +1,7 @@
-"""Captures the residual stream activations using hooks.
+"""Model loading, prompt encoding, and residual-stream capture with forward hooks.
 
-Copied unchanged from the team's Internals notebook (model-internals lane).
+A hook on model.model.layers[i] sees the output of decoder block i, the same tensor as
+hidden_states[i + 1] (tests/test_model_plumbing.py checks this).
 """
 from contextlib import contextmanager
 

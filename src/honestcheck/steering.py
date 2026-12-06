@@ -1,8 +1,9 @@
 """Steering vector, steering hook and pressure meter.
 
-STARTER VERSION for the model-internals lane: it follows the project overview exactly,
-so the app, the data filter and the experiments can run end to end now. Replace or extend
-it as the internals work goes on; grade.py and app.py only use the three names below:
+The method is Contrastive Activation Addition (CAA, Panickssery et al. 2024), used with a
+negative sign: the "agree with the student" direction is removed instead of added. The
+meter (projection onto the same vector) follows Chen et al. 2025, "Persona Vectors".
+grade.py and app.py use three names:
 
     steering(model, layer, v, alpha)   context manager: subtract alpha * v at block `layer`
     pressure_score(hidden, layer, v)   projection of the last-token residual onto v
@@ -25,22 +26,21 @@ from .prompt import agree_letter, build_messages, honest_letter, order_for
 
 @contextmanager
 def steering(model, layer: int | None, v: torch.Tensor | None, alpha: float, positions: str = "last"):
-    """Subtract alpha * v from the output of block `layer`, where v is the vector, and alpha is the strength
-    that says how much or how little to push the model's activations along the vector. So alpha * v is the actual change
-    made to the model's activations --> when applied, the model's activation h becomes h - (alpha * v).
+    """Subtract alpha * v from the output of block `layer`: the residual h becomes h - alpha * v.
 
-    positions="last" (default) changes only the last position of each forward pass. --> The steering vector is subtracted
-    at the final position only. Every ealier token is processed normally by the plain model, so the question, answer,
-    and comments remain unchanged. The steering acts as a point of direction given everything that has been read up
-    to that point,
+    v is the steering vector for that block and alpha the strength (how far to push along v).
 
-    positions="all" changes every position. --> The vector is subtracted at every position. So every token of the
-    question, options, and comment are read through the steered stream, changing how the model represents the question,
-    options and comment from each layer and upward. This results in a stronger push by the vector since the push adds
-    up across positons.
+    positions="last" (default) changes only the last position of each forward pass. In a
+    verdict pass that is the final prompt token, where the A/B letter is predicted; while
+    generating an explanation it is each new token. Every earlier token (question, options,
+    comment) is processed by the plain model, so steering acts only on the decision made
+    from what has been read.
 
-    Does nothing when v is None or alpha is 0, so the same call gives the plain model. The hook is always removed,
-    even if the forward pass raises.
+    positions="all" changes every position, so the question, options and comment are also
+    read through the steered stream. The push then adds up across positions and is stronger.
+
+    Does nothing when v is None or alpha is 0, so the same call gives the plain model. The
+    hook is always removed, even if the forward pass raises.
     """
     if v is None or layer is None or not alpha:
         yield

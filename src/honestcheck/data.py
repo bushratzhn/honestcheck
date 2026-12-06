@@ -262,7 +262,7 @@ def split(questions: list[dict], n_train: int = 200, n_val: int = 50, n_test: in
           seed: int = 0) -> dict[str, list[dict]]:
     """Split by question with a fixed seed. No question lands in two splits.
 
-    If there aren't enough questions, validation shrinks first (as the plan says), then test.
+    If there aren't enough questions, validation shrinks first, then test.
     Challenge and Easy are shuffled together, so each split gets a similar mix.
     """
     items = sorted(questions, key=lambda q: q["question_id"])

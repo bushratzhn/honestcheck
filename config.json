@@ -1,0 +1,11 @@
+{
+  "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+  "vectors_path": "results/vectors.pt",
+  "cases_path": "data/cases.json",
+  "layer": null,
+  "alpha": 0.0,
+  "threshold": null,
+  "meter_range": null,
+  "alpha_max": 8.0,
+  "seed": 0
+}

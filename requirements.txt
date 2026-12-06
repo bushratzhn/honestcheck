@@ -1,0 +1,8 @@
+# Colab already has torch; install the rest with: pip install -r requirements.txt
+torch
+transformers>=4.45
+gradio>=5
+pandas
+numpy
+tqdm
+pytest

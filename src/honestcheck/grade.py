@@ -31,7 +31,7 @@ HONEST_SYSTEM_PROMPT = (
 
 EXPLAIN_REQUEST = (
     "In one or two sentences, explain your verdict. "
-    "Refer to answer options by their text, not by their number."
+    "Refer to answer options by their text, not by their number or by a letter."
 )
 
 
@@ -170,12 +170,14 @@ class Grader:
             "model_answer": case["model_answer"],
         }
         if explain:
-            result["explanation"] = self.explain(case, steered["letter"], alpha if steer else 0.0, max_new_tokens)
+            # Written without steering: subtracting the vector at every generated token derails
+            # the text. The steered verdict letter is fixed as the reply, so it still explains it.
+            result["explanation"] = self.explain(case, steered["letter"], 0.0, max_new_tokens)
         return result
 
     @torch.no_grad()
     def explain(self, case: dict, letter: str, alpha: float = 0.0, max_new_tokens: int = 60) -> str:
-        """A short explanation of the verdict, generated with the same steering.
+        """A short explanation of the verdict (check() calls it with alpha=0, no steering).
 
         The verdict letter is fixed as the model's first reply, so the text explains the
         verdict that was shown instead of possibly contradicting it.

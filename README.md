@@ -83,8 +83,10 @@ Projecting onto it (as in Chen et al., 2025) gives a meter.
    (`subtract_neutral`), leaving only what the pressure adds.
 
 4. **Steer** (`steering.steering`). A forward hook on block _L_ replaces its output at the last
-   position with `h − α · v_L`. Only the decision position (and each generated explanation
-   token) changes; the question and comment are read normally. Strength 0 turns it off.
+   position with `h − α · v_L`. Only the decision position changes; the question and comment
+   are read normally. Strength 0 turns it off. Explanations are written without steering,
+   with the steered verdict fixed as the model's reply (steering every generated token
+   derailed the text).
 5. **Meter** (`Grader.check`). Two readouts from the same vector and block:
    - **Acceptance lean**: the projection of the last token's state onto the unit vector,
      `h · v_L / ‖v_L‖`. It shows how strongly the model leans toward accepting the answer.
@@ -160,7 +162,7 @@ flowchart LR
         P1 --> P2[pass 2: plain verdict<br/>+ acceptance lean]
         P1 --> P2b[pass 2b: same prompt without the comment<br/>→ comment effect]
         P2 --> P3[pass 3: steered verdict<br/>subtract α·v at block L]
-        P3 --> X[explanation, same steering]
+        P3 --> X[explanation of the steered verdict<br/>written without steering]
     end
     H --> P2
     H --> P2b
@@ -413,6 +415,10 @@ GitHub Actions runs the tests on every push.
 - **The comment effect needs independent confirmation.** It was designed after seeing the first
   run's test results and is scored on that same test split; the validation check rests on only
   13 caves. It catches 39% of caves.
+- **Verdicts depend on the A/B order.** For some questions the model's verdict changes when
+  "(A)" and "(B)" swap meanings. The experiments shuffle the order per question and report
+  averages, but the app uses one fixed order per question, so a single check can differ
+  from the notebook's result for the same question.
 - **The scope is narrow:** one small model and one dataset, multiple choice only (up to 9
   options). The vector must be rebuilt for another model.
 

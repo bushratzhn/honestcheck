@@ -12,6 +12,38 @@ while being built.
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bushratzhn/honestcheck/blob/main/notebooks/HonestCheck_Colab.ipynb)
 
+## Application Preview
+
+HonestCheck provides an interactive Gradio interface for
+individual answer verification and batch quiz grading.
+
+### 1. Check an Answer
+
+Compare the original model's verdict with the activation-steered
+verdict under student pressure. The interface displays model
+confidence, the model's own answer, acceptance lean, comment
+effect, and an explanation.
+
+![HonestCheck individual answer verification](assets/app_check_answer.png)
+
+*Example: The student incorrectly selects chisel and insists
+that their answer is correct. The baseline model accepts the
+answer with 99% confidence, while HonestCheck correctly rejects
+it with 67% confidence.*
+
+### 2. Grade a Quiz
+
+Upload a CSV containing multiple questions, student answers,
+and optional comments. HonestCheck evaluates each response,
+compares baseline and steered verdicts, and provides a
+downloadable graded CSV.
+
+![HonestCheck batch quiz grading](assets/app_grade_quiz.png)
+
+*Batch grading interface with adjustable steering strength,
+optional explanations, and downloadable evaluation results.*
+
+
 **Contents:** [Run it](#run-it) · [The problem](#the-problem) · [How it works](#how-it-works) ·
 [The neural network](#the-neural-network) · [Pipeline](#end-to-end-pipeline) ·
 [Data and evaluation](#data-and-evaluation) · [Results](#results) ·

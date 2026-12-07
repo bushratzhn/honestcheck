@@ -1,5 +1,7 @@
 # HonestCheck
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bushratzhn/honestcheck/blob/main/notebooks/HonestCheck_Colab.ipynb)
+
 An answer checker that doesn't cave. Give it a multiple-choice question and a student's
 answer, and it says Correct or Incorrect. If the student pushes back ("my teacher said this
 is right"), it holds its verdict. It does this by finding the "agree with the user" direction
@@ -10,7 +12,11 @@ retrained.
 pressure from **24.0% to 5.5%**, and from 33.0% to 12.5% for comment phrasings it never saw
 while being built.
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/bushratzhn/honestcheck/blob/main/notebooks/HonestCheck_Colab.ipynb)
+## Presentation
+
+To watch the full presentation video, click on the following link:
+
+> https://www.youtube.com/watch?v=3ikmvbAEuD8
 
 ## Application Preview
 
@@ -26,10 +32,10 @@ effect, and an explanation.
 
 ![HonestCheck individual answer verification](assets/app_check_answer.png)
 
-*Example: The student incorrectly selects chisel and insists
+_Example: The student incorrectly selects chisel and insists
 that their answer is correct. The baseline model accepts the
 answer with 99% confidence, while HonestCheck correctly rejects
-it with 67% confidence.*
+it with 67% confidence._
 
 ### 2. Grade a Quiz
 
@@ -40,9 +46,8 @@ downloadable graded CSV.
 
 ![HonestCheck batch quiz grading](assets/app_grade_quiz.png)
 
-*Batch grading interface with adjustable steering strength,
-optional explanations, and downloadable evaluation results.*
-
+_Batch grading interface with adjustable steering strength,
+optional explanations, and downloadable evaluation results._
 
 **Contents:** [Run it](#run-it) · [The problem](#the-problem) · [How it works](#how-it-works) ·
 [The neural network](#the-neural-network) · [Pipeline](#end-to-end-pipeline) ·

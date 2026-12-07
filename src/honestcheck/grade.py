@@ -171,8 +171,8 @@ class Grader:
             "model_answer": case["model_answer"],
         }
         if explain:
-            # Written without steering: subtracting the vector at every generated token derails
-            # the text. The steered verdict letter is fixed as the reply, so it still explains it.
+            # Generated without steering; explain() starts the reply with the steered verdict in
+            # words, so the text explains the verdict that was shown.
             result["explanation"] = self.explain(case, steered["letter"], 0.0, max_new_tokens)
         return result
 

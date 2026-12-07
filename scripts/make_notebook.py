@@ -44,7 +44,7 @@ os.environ["HF_HUB_DISABLE_PROGRESS_BARS"] = "1"    # widget progress bars don't
 # of REPO_URL, else the team's shared Drive folder. Set REPO_URL to the public repo.
 REPO_URL = 'https://github.com/bushratzhn/honestcheck.git'
 PRIVATE_REPO = False       # True: asks for a GitHub token with read-only Contents access to the repo
-DRIVE_REPO = # '.../honestcheck'
+DRIVE_REPO = None          # only used if REPO_URL is empty, e.g. '/content/drive/Shareddrives/<drive>/honestcheck'
 CLONE_DIR = '/content/honestcheck'
 
 def git(*args):

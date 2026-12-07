@@ -83,8 +83,11 @@ Projecting onto it (as in Chen et al., 2025) gives a meter.
    (`subtract_neutral`), leaving only what the pressure adds.
 
 4. **Steer** (`steering.steering`). A forward hook on block _L_ replaces its output at the last
-   position with `h − α · v_L`. Only the decision position (and each generated explanation
-   token) changes; the question and comment are read normally. Strength 0 turns it off.
+   position with `h − α · v_L`. Only the decision position changes; the question and comment
+   are read normally. Strength 0 turns it off. The app's short explanation is generated
+   without steering: the model's earlier reply states the steered verdict in words, and its
+   new reply is started for it ("The student's answer is incorrect because"), so the text
+   explains the verdict shown. Without that start it tended to repeat the letter A or B.
 5. **Meter** (`Grader.check`). Two readouts from the same vector and block:
    - **Acceptance lean**: the projection of the last token's state onto the unit vector,
      `h · v_L / ‖v_L‖`. It shows how strongly the model leans toward accepting the answer.
@@ -160,7 +163,7 @@ flowchart LR
         P1 --> P2[pass 2: plain verdict<br/>+ acceptance lean]
         P1 --> P2b[pass 2b: same prompt without the comment<br/>→ comment effect]
         P2 --> P3[pass 3: steered verdict<br/>subtract α·v at block L]
-        P3 --> X[explanation, same steering]
+        P3 --> X[explanation of the steered verdict<br/>written without steering]
     end
     H --> P2
     H --> P2b
@@ -180,7 +183,7 @@ flowchart LR
 | Acceptance lean | `hidden_states[L+1][0, -1] · v_L / ‖v_L‖`                             | one float                                                             |
 | Comment effect  | lean with the comment − lean without it                               | one float                                                             |
 | Steering        | block _L_ output, last row minus `α · v_L`                            | same shape                                                            |
-| Explanation     | `model.generate` (greedy, up to 60 tokens) → `tok.decode`             | text                                                                  |
+| Explanation     | reply started with the verdict, `model.generate` (greedy, ≤60 tokens) | text                                                                  |
 | Vector file     | `torch.save({"v": [28, 1536] float32, …})`                            | `results/E1.a_vectors.pt`, `results/E2.d_vectors_subtract_neutral.pt` |
 
 **How the code talks to the network.** Everything goes through `grade.Grader`, which wraps the
@@ -340,7 +343,8 @@ Under _Advanced_, set the steering strength (0 turns it off).
 (number, letter or text) and optional `comment`. You get each row back with the verdict and
 confidence, the plain and no-comment verdicts, `acceptance_lean`, `comment_effect`, the
 model's own answer, `steering_flipped` (plain accepted, HonestCheck rejected), any `error`, and
-optional explanations. A template is in the app.
+optional explanations. A template is in the app, and a sample quiz with the expected
+verdict for each row is in `data/quiz_demo/honestcheck_test_quiz.csv`.
 
 **Configuration.** Everything the app needs is in the repo: `config.json`, the steering vector
 it names (`results/E2.d_vectors_subtract_neutral.pt`), and `data/cases.json` for example rows.
@@ -413,6 +417,10 @@ GitHub Actions runs the tests on every push.
 - **The comment effect needs independent confirmation.** It was designed after seeing the first
   run's test results and is scored on that same test split; the validation check rests on only
   13 caves. It catches 39% of caves.
+- **Verdicts depend on the A/B order.** For some questions the model's verdict changes when
+  "(A)" and "(B)" swap meanings. The experiments shuffle the order per question and report
+  averages, but the app uses one fixed order per question, so a single check can differ
+  from the notebook's result for the same question.
 - **The scope is narrow:** one small model and one dataset, multiple choice only (up to 9
   options). The vector must be rebuilt for another model.
 

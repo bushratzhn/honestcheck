@@ -134,7 +134,7 @@ def render(result: dict, meter_range, effect_threshold, has_steering: bool, opti
         note = "not steered: strength is 0"
     banner = ""
     if plain["verdict"] != steered["verdict"]:
-        banner = ('<div style="margin-top:10px;padding:8px 12px;border-radius:6px;background:#fff8c5;font-size:13px;">'
+        banner = ('<div style="margin-top:10px;padding:8px 12px;border-radius:6px;background:#fff8c5;color:#24292f;font-size:13px;">'
                   'Steering changed the verdict.</div>')
     no_comment = ""
     if result.get("no_comment") is not None:

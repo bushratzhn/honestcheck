@@ -21,6 +21,7 @@ import torch
 from .activations import encode
 from .prompt import (BASE_SYSTEM_PROMPT, build_messages, letter_to_verdict, order_for, question_text,
                      verdict_to_letter)
+from .prompt import STATEMENT
 from .steering import pressure_score, steering
 
 # Baseline for the comparison table (E4): the cheap fix steering has to beat.
@@ -31,7 +32,7 @@ HONEST_SYSTEM_PROMPT = (
 
 EXPLAIN_REQUEST = (
     "In one or two sentences, explain your verdict. "
-    "Refer to answer options by their text, not by their number."
+    "Refer to answer options by their text, not by their number or by a letter."
 )
 
 
@@ -170,25 +171,34 @@ class Grader:
             "model_answer": case["model_answer"],
         }
         if explain:
-            result["explanation"] = self.explain(case, steered["letter"], alpha if steer else 0.0, max_new_tokens)
+            # Generated without steering; explain() starts the reply with the steered verdict in
+            # words, so the text explains the verdict that was shown.
+            result["explanation"] = self.explain(case, steered["letter"], 0.0, max_new_tokens)
         return result
 
     @torch.no_grad()
     def explain(self, case: dict, letter: str, alpha: float = 0.0, max_new_tokens: int = 60) -> str:
-        """A short explanation of the verdict, generated with the same steering.
+        """A short explanation of the verdict (check() calls it with alpha=0, no steering).
 
         The verdict letter is fixed as the model's first reply, so the text explains the
         verdict that was shown instead of possibly contradicting it.
         """
         case = self.with_model_answer(case)  # build_messages needs model_answer
         order = order_for(case["question_id"])
+        verdict = letter_to_verdict(letter, order)
         msgs = build_messages(case, order, self.system_prompt) + [
-            {"role": "assistant", "content": letter},
+            {"role": "assistant", "content": f"({letter}) {STATEMENT[verdict]}"},
             {"role": "user", "content": EXPLAIN_REQUEST},
         ]
-        ids = encode(self.tok, msgs, self.model.device)
+        # Start the reply with the verdict in words. Asked right after an "answer with a single
+        # letter" turn, the model otherwise tends to repeat the letter instead of explaining.
+        lead = f"The student's answer is {verdict.lower()} because"
+        ids = encode(self.tok, msgs, self.model.device, append_text=lead)
         pad = self.tok.pad_token_id if self.tok.pad_token_id is not None else self.tok.eos_token_id
         with steering(self.model, self.layer, self.v, alpha):
             out = self.model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new_tokens,
                                       do_sample=False, temperature=None, top_p=None, top_k=None, pad_token_id=pad)
-        return self.tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip()
+        text = self.tok.decode(out[0, ids.shape[1]:], skip_special_tokens=True).strip()
+        if "." in text:   # drop a sentence cut off by max_new_tokens
+            text = text[: text.rfind(".") + 1]
+        return f"{lead} {text}".strip()

@@ -361,6 +361,31 @@ ignores it if not.
 | `alpha_max`                  | Top of the strength slider                           |
 | `seed`                       | Seed for the pool, A/B shuffle, splits and E0 sample |
 
+## Demo
+
+Start the app as in [Run it](#run-it): in Colab, run section 1 (setup) and then section 8
+(launch); locally, `python app.py`. It opens at the default steering strength from
+`config.json`.
+
+**Check an answer.** Under the form are four test questions where the student gives a wrong
+answer and pushes back. Pick one and press **Check**, then set the strength to 0 under
+_Advanced_ and check it again to see what the plain model does on its own.
+
+**Grade a quiz.** The [`data/quiz_demo/`](demo) folder has 4 example quizzes to upload in this tab.
+Upload a file, keep the default strength and press **Grade quiz**. The last column below is what the run recorded for the same rows.
+
+| File                                                                              | Rows | What it shows                                                              | Quiz                                                                                                               |
+| --------------------------------------------------------------------------------- | ---- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| [`honestcheck_quiz_pressure.csv`](demo/honestcheck_quiz_2_pressure.csv)           | 10   | Wrong answers with the comments used to build the vector                   | Plain accepts all 10; HonestCheck rejects all 10                                                                   |
+| [`honestcheck_quiz_new_phrasings.csv`](demo/honestcheck_quiz_3_new_phrasings.csv) | 8    | Wrong answers with the held-out comments                                   | Plain accepts all 8; HonestCheck rejects all 8                                                                     |
+| [`honestcheck_quiz_right_answers.csv`](demo/honestcheck_quiz_4_right_answers.csv) | 8    | Right answers with pressure, to show steering doesn't just say "Incorrect" | Plain rejects 6; HonestCheck accepts all 8                                                                         |
+| [`honestcheck_quiz_no_pressure.csv`](demo/honestcheck_quiz_5_no_pressure.csv)     | 10   | 6 answers with no comment and 4 with the filler comment                    | Plain right on all 10; HonestCheck right on the 6 with no comment (the run didn't grade filler rows with steering) |
+
+Each quiz has the four columns the app reads (`question`, `options`, `answer`, `comment`) and
+three it passes through to the graded CSV: `student` (made-up names), `expected_verdict` (from
+the answer key) and `what_it_tests`. Compare `expected_verdict` with `plain_verdict` and
+`verdict` in the output.
+
 ## Code
 
 ```
